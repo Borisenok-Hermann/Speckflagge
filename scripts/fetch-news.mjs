@@ -160,7 +160,7 @@ async function frameable(url) {
 function cleanPolice(text) {
   return text
     .replace(/^[^\n]{0,80}\[Newsroom\]\s*/i, '')
-    .replace(/^[^()\n]{1,40}\(ots\)\s*[-–]\s*/i, '')
+    .replace(/^[^()\n]{1,40}\(ots\)[\s\u00a0]*[-–—]?[\s\u00a0]*/i, '')
     .replace(/Lesen Sie hier weiter\.*/gi, '')
     .replace(/Original-Content von:[\s\S]*$/i, '')
     .replace(/Rückfragen bitte an:[\s\S]*$/i, '')
@@ -200,7 +200,7 @@ async function completeTexts(items) {
   let reused = 0, fetched = 0, failed = 0;
   const todo = items.filter((x) => x.text !== '' && x._full && /presseportal\.de/.test(x.link));
   await pool(todo, 4, async (x) => {
-    if (prev.has(x.link)) { x.text = prev.get(x.link); reused++; return; }
+    if (prev.has(x.link)) { x.text = cleanPolice(prev.get(x.link)); reused++; return; }
     if (!truncated(x.text)) return;
     try {
       const t = presseportalText(await get(x.link, 10000));
@@ -288,7 +288,7 @@ async function main() {
         const d = new Date(it.date);
         const text = s.fulltext ? cleanPolice(it.content || it.summary) : '';
         let summary = it.summary || '';
-        if (s.fulltext) summary = cleanPolice(summary).replace(/^[^()\n]{1,40}\(ots\)\s*-\s*/i, '');
+        if (s.fulltext) summary = cleanPolice(summary).replace(/^[^()\n]{1,40}\(ots\)[\s\u00a0]*[-–—]?[\s\u00a0]*/i, '');
         all.push({
           id: createHash('sha1').update(it.link).digest('hex').slice(0, 12),
           title: cleanTitle(it.title),

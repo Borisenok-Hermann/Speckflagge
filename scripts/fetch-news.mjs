@@ -159,11 +159,57 @@ async function frameable(url) {
 
 function cleanPolice(text) {
   return text
+    .replace(/^[^\n]{0,80}\[Newsroom\]\s*/i, '')
+    .replace(/^[^()\n]{1,40}\(ots\)\s*[-–]\s*/i, '')
     .replace(/Lesen Sie hier weiter\.*/gi, '')
     .replace(/Original-Content von:[\s\S]*$/i, '')
     .replace(/Rückfragen bitte an:[\s\S]*$/i, '')
     .replace(/(^|\n)\s*(Polizei|Feuerwehr|Ortspolizeibehörde) [A-ZÄÖÜa-zäöü]+\s*\n?\s*Pressestelle[\s\S]*$/i, '')
     .trim();
+}
+
+// Presseportal-Feeds enthalten nur den Anfang („…“) → vollständigen Text von der Meldungsseite holen
+export function presseportalText(html) {
+  let body = html;
+  const h1 = body.search(/<h1[\s>]/i);
+  if (h1 >= 0) body = body.slice(h1);
+  const stop = body.search(/Rückfragen bitte an|Original-Content von|<footer/i);
+  if (stop > 0) body = body.slice(0, stop);
+  const paras = [...body.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)]
+    .map((m) => stripHtml(m[1]).replace(/[ \t]+/g, ' ').trim())
+    .filter((t) => t.length > 1 && !/^(Bild|Foto|Download|Teilen|Drucken|PDF)\b/i.test(t) && !/cookie|javascript/i.test(t));
+  let txt = [...new Set(paras)].join('\n\n');
+  const ots = txt.search(/[^\n]{0,40}\(ots\)/);   // Meldung beginnt mit „Ort (ots) -“
+  if (ots >= 0) txt = txt.slice(ots);
+  return cleanPolice(txt);
+}
+const truncated = (t) => !t || /(\.\.\.|…)\s*$/.test(t.trim()) || t.length < 200;
+
+async function loadPrevious() {
+  const map = new Map();
+  if (!process.env.SITE_URL) return map;
+  try {
+    const old = JSON.parse(await get(process.env.SITE_URL.replace(/\/$/, '') + '/news.json'));
+    for (const it of old.items || []) if (it.text && !truncated(it.text)) map.set(it.link, it.text);
+  } catch {}
+  return map;
+}
+
+async function completeTexts(items) {
+  const prev = await loadPrevious();
+  let reused = 0, fetched = 0, failed = 0;
+  const todo = items.filter((x) => x.text !== '' && x._full && /presseportal\.de/.test(x.link));
+  await pool(todo, 4, async (x) => {
+    if (prev.has(x.link)) { x.text = prev.get(x.link); reused++; return; }
+    if (!truncated(x.text)) return;
+    try {
+      const t = presseportalText(await get(x.link, 10000));
+      if (t.length > x.text.replace(/(\.\.\.|…)\s*$/, '').length) { x.text = t; fetched++; }
+    } catch (e) { failed++; }
+  });
+  console.log(`Volltexte: ${fetched} geholt, ${reused} übernommen, ${failed} fehlgeschlagen`);
+  const ex = todo.find((x) => x.text && x.text.length > 300);
+  if (ex) console.log(`  Beispiel (${ex.text.length} Zeichen): ${ex.text.slice(0, 120).replace(/\n/g, ' ')} … ${ex.text.slice(-80).replace(/\n/g, ' ')}`);
 }
 
 // ---------- Senatspressestelle (kein Feed → Webseite lesen) ----------
@@ -254,6 +300,7 @@ async function main() {
           text,
           image: it.image || '',
           video: it.video || '',
+          _full: !!s.fulltext,
           _enrich: s.enrich
         });
       }
@@ -273,7 +320,8 @@ async function main() {
     .slice(0, MAX_ITEMS);
 
   await pool(items.filter((x) => x._enrich).slice(0, MAX_ENRICH), 6, enrich);
-  items = items.map(({ _enrich, ...x }) => x);
+  await completeTexts(items);
+  items = items.map(({ _enrich, _full, ...x }) => x);
   // Originalartikel im App-Fenster ist abgeschaltet (Wunsch des Nutzers).
   // Wieder einschalten: for (const x of items) x.frame = await frameable(x.link);
 

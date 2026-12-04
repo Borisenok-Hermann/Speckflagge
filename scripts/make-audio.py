@@ -78,17 +78,32 @@ def fetch_existing(name, dest):
         return False
 
 
+def to_mp3(wav_path, dest):
+    """WAV → MP3 (mono, 56 kbit/s) mit lameenc; ffmpeg nur als Notlösung."""
+    try:
+        import lameenc
+    except ImportError:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav_path,
+                        "-ac", "1", "-codec:a", "libmp3lame", "-b:a", "56k", dest], check=True)
+        return
+    with wave.open(wav_path, "rb") as wf:
+        rate, ch, frames = wf.getframerate(), wf.getnchannels(), wf.readframes(wf.getnframes())
+    enc = lameenc.Encoder()
+    enc.set_bit_rate(56)
+    enc.set_in_sample_rate(rate)
+    enc.set_channels(ch)
+    enc.set_quality(2)
+    with open(dest, "wb") as f:
+        f.write(enc.encode(frames) + enc.flush())
+
+
 def synth(voice, text, dest):
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         wav_path = tmp.name
     try:
         with wave.open(wav_path, "wb") as wf:
             voice.synthesize_wav(text, wf)
-        subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", wav_path,
-             "-ac", "1", "-codec:a", "libmp3lame", "-b:a", "56k", dest],
-            check=True,
-        )
+        to_mp3(wav_path, dest)
     finally:
         os.unlink(wav_path)
 

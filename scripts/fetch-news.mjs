@@ -1,0 +1,236 @@
+// Speckflagge – sammelt Bremer Nachrichten aus den Feeds in sources.json
+// und schreibt sie nach data/news.json. Läuft in GitHub Actions (Node 20+), ohne Zusatzpakete.
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+
+const ROOT = new URL('..', import.meta.url);
+const OUT = new URL('data/news.json', ROOT);
+const UA = 'Mozilla/5.0 (compatible; Speckflagge/1.0; +https://github.com/Borisenok-Hermann/Speckflagge)';
+const MAX_AGE_DAYS = 7;
+const MAX_ITEMS = 150;
+const MAX_ENRICH = 80;
+
+// ---------- Hilfsfunktionen ----------
+const NAMED = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', auml: 'ä', ouml: 'ö', uuml: 'ü',
+  Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', euro: '€', ndash: '–', mdash: '—', hellip: '…',
+  bdquo: '„', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', sbquo: '‚', laquo: '«', raquo: '»',
+  eacute: 'é', egrave: 'è', aacute: 'á', agrave: 'à', ccedil: 'ç', deg: '°', middot: '·', shy: ''
+};
+export function decode(s = '') {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d))
+    .replace(/&([a-z]+);/gi, (m, n) => (n in NAMED ? NAMED[n] : m));
+}
+const uncdata = (s = '') => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+export function stripHtml(html = '') {
+  return decode(
+    uncdata(html)
+      .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|h\d)>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+  )
+    .replace(/[ \t ]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+function tag(block, names) {
+  for (const n of names) {
+    const re = new RegExp(`<${n}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${n}>`, 'i');
+    const m = block.match(re);
+    if (m && m[1].trim()) return uncdata(m[1]).trim();
+  }
+  return '';
+}
+function attr(block, tagName, attrName, filter) {
+  const re = new RegExp(`<${tagName}\\b[^>]*>`, 'gi');
+  for (const m of block.matchAll(re)) {
+    const t = m[0];
+    if (filter && !filter(t)) continue;
+    const a = t.match(new RegExp(`${attrName}\\s*=\\s*["']([^"']+)["']`, 'i'));
+    if (a) return decode(a[1]);
+  }
+  return '';
+}
+
+export function parseFeed(xml) {
+  const items = [];
+  for (const m of xml.matchAll(/<(item|entry)\b[\s\S]*?<\/\1>/gi)) {
+    const b = m[0];
+    const title = stripHtml(tag(b, ['title']));
+    let link = tag(b, ['link']);
+    if (!link || link.startsWith('<')) {
+      link = attr(b, 'link', 'href', (t) => !/rel=["'](?!alternate)/i.test(t));
+    }
+    link = decode(link.trim());
+    const date = tag(b, ['pubDate', 'published', 'updated', 'dc:date']);
+    const summary = stripHtml(tag(b, ['description', 'summary']));
+    const content = stripHtml(tag(b, ['content:encoded', 'content']));
+    const image =
+      attr(b, 'enclosure', 'url', (t) => /type=["']image/i.test(t)) ||
+      attr(b, 'media:content', 'url', (t) => !/type=["']video/i.test(t)) ||
+      attr(b, 'media:thumbnail', 'url');
+    const video =
+      attr(b, 'enclosure', 'url', (t) => /type=["']video/i.test(t)) ||
+      attr(b, 'media:content', 'url', (t) => /type=["']video/i.test(t));
+    if (title && link) items.push({ title, link, date, summary, content, image, video });
+  }
+  return items;
+}
+
+async function get(url, ms = 10000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: ctrl.signal, redirect: 'follow' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function meta(html, prop) {
+  const a = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*content=["']([^"']+)["']`, 'i'));
+  if (a) return decode(a[1]);
+  const b = html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${prop}["']`, 'i'));
+  return b ? decode(b[1]) : '';
+}
+
+export function findVideo(html) {
+  const clean = html.replace(/\\\//g, '/').replace(/\\u002F/gi, '/');
+  const mp4 = [...new Set(clean.match(/https?:\/\/[^"'\s<>\\]+?\.mp4/gi) || [])];
+  const hls = [...new Set(clean.match(/https?:\/\/[^"'\s<>\\]+?\.m3u8/gi) || [])];
+  const pick = (list) => list.find((u) => /1280|1920|hd|_l\b|xl/i.test(u)) || list[list.length - 1] || '';
+  return pick(mp4) || pick(hls) || meta(html, 'og:video:secure_url') || meta(html, 'og:video') || '';
+}
+
+async function enrich(item) {
+  try {
+    const html = await get(item.link, 8000);
+    item.image ||= meta(html, 'og:image');
+    const desc = meta(html, 'og:description');
+    if (desc && desc.length > (item.summary || '').length) item.summary = desc;
+    if (item.type === 'video' || /\/videos?\//.test(item.link)) item.video ||= findVideo(html);
+  } catch (e) {
+    console.warn('  Anreichern fehlgeschlagen:', item.link, e.message);
+  }
+}
+
+async function pool(list, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while (i < list.length) await fn(list[i++]); }));
+}
+
+// "POL-HB: Nr.: 0760 --Titel--", "FW-HB: Titel", "POL-Bremerhaven: Titel" → "Titel"
+function cleanTitle(t) {
+  return t
+    .replace(/^[A-ZÄÖÜ]{2,5}-[A-Za-zÄÖÜäöü]+:\s*/, '')
+    .replace(/^Nr\.?:?\s*\d+\s*/i, '')
+    .replace(/^-+\s*|\s*-+$/g, '')
+    .trim();
+}
+
+// Darf die Seite in einem Fenster (iframe) in der App angezeigt werden?
+const frameCache = new Map();
+async function frameable(url) {
+  const host = new URL(url).host;
+  if (frameCache.has(host)) return frameCache.get(host);
+  let ok = false;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: ctrl.signal, redirect: 'follow' });
+    clearTimeout(t);
+    const xfo = (r.headers.get('x-frame-options') || '').toLowerCase();
+    const csp = (r.headers.get('content-security-policy') || '').toLowerCase();
+    const fa = (csp.match(/frame-ancestors([^;]*)/) || [])[1];
+    ok = r.ok && !xfo && (fa === undefined || /\*|https:(?!\/)/.test(fa) || fa.includes('github.io'));
+    console.log(`  Einbetten ${host}: ${ok ? 'erlaubt' : 'gesperrt'} (XFO="${xfo}", frame-ancestors="${(fa || '').trim()}")`);
+  } catch (e) {
+    console.warn(`  Einbetten ${host}: unbekannt (${e.message})`);
+  }
+  frameCache.set(host, ok);
+  return ok;
+}
+
+function cleanPolice(text) {
+  return text
+    .replace(/Lesen Sie hier weiter\.*/gi, '')
+    .replace(/Original-Content von:[\s\S]*$/i, '')
+    .replace(/Rückfragen bitte an:[\s\S]*$/i, '')
+    .replace(/(^|\n)\s*(Polizei|Feuerwehr|Ortspolizeibehörde) [A-ZÄÖÜa-zäöü]+\s*\n?\s*Pressestelle[\s\S]*$/i, '')
+    .trim();
+}
+
+// ---------- Hauptprogramm ----------
+async function main() {
+  const { sources } = JSON.parse(await readFile(new URL('sources.json', ROOT), 'utf8'));
+  const all = [];
+  const status = [];
+  for (const s of sources) {
+    try {
+      const xml = await get(s.url);
+      const items = parseFeed(xml);
+      console.log(`✓ ${s.name}: ${items.length} Meldungen`);
+      status.push({ name: s.name, ok: true, count: items.length });
+      for (const it of items) {
+        const d = new Date(it.date);
+        const text = s.fulltext ? cleanPolice(it.content || it.summary) : '';
+        let summary = it.summary || '';
+        if (s.fulltext) summary = cleanPolice(summary).replace(/^[^()\n]{1,40}\(ots\)\s*-\s*/i, '');
+        all.push({
+          id: createHash('sha1').update(it.link).digest('hex').slice(0, 12),
+          title: cleanTitle(it.title),
+          link: it.link,
+          source: s.name,
+          type: s.type,
+          date: isNaN(d) ? new Date().toISOString() : d.toISOString(),
+          summary: summary.slice(0, 600),
+          text,
+          image: it.image || '',
+          video: it.video || '',
+          _enrich: s.enrich
+        });
+      }
+    } catch (e) {
+      console.warn(`✗ ${s.name}: ${e.message}`);
+      status.push({ name: s.name, ok: false, error: e.message });
+    }
+  }
+
+  // Doppelte raus, nach Datum sortieren, nur letzte Tage
+  const seen = new Set();
+  const cutoff = Date.now() - MAX_AGE_DAYS * 864e5;
+  let items = all
+    .filter((x) => (seen.has(x.link) ? false : seen.add(x.link)))
+    .filter((x) => new Date(x.date).getTime() > cutoff)
+    .sort((a, b) => new Date(b.date) - new Date(a.date))
+    .slice(0, MAX_ITEMS);
+
+  await pool(items.filter((x) => x._enrich).slice(0, MAX_ENRICH), 6, enrich);
+  items = items.map(({ _enrich, ...x }) => x);
+  // Originalartikel im App-Fenster ist abgeschaltet (Wunsch des Nutzers).
+  // Wieder einschalten: for (const x of items) x.frame = await frameable(x.link);
+
+  // Wenn gar nichts kam: alte Daten der Live-Seite behalten
+  if (!items.length && process.env.SITE_URL) {
+    try {
+      const old = JSON.parse(await get(process.env.SITE_URL.replace(/\/$/, '') + '/news.json'));
+      console.warn('Keine neuen Meldungen – nehme vorherigen Stand.');
+      old.status = status;
+      await mkdir(new URL('data/', ROOT), { recursive: true });
+      await writeFile(OUT, JSON.stringify(old));
+      return;
+    } catch {}
+  }
+
+  await mkdir(new URL('data/', ROOT), { recursive: true });
+  await writeFile(OUT, JSON.stringify({ updated: new Date().toISOString(), status, items }));
+  console.log(`→ ${items.length} Meldungen gespeichert.`);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) main();

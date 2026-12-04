@@ -1,0 +1,5 @@
+# Lesbarer Quellcode – liegt nur verschlüsselt in quelle.enc
+app/
+node_modules/
+dist/
+data/news.json

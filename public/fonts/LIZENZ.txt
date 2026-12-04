@@ -1,0 +1,6 @@
+Alle Schriften stehen unter der SIL Open Font License 1.1 (frei nutzbar, auch kommerziell):
+- UnifrakturMaguntia (J. "Mach" Wust) – Zeitungskopf
+- Playfair Display (Claus Eggers Sørensen) – Überschriften
+- Source Serif 4 (Adobe) – Fließtext
+- Libre Franklin (Impallari Type) – kleine Angaben
+Bezogen über Fontsource (fontsource.org), lokal eingebunden (keine Anfragen an Google).

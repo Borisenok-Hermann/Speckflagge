@@ -1,0 +1,15 @@
+{
+  "name": "speckflagge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bremer Nachrichten-App: sammelt Meldungen aus Bremen und zeigt sie zum Lesen oder als Video-Story.",
+  "type": "module",
+  "scripts": {
+    "fetch": "node scripts/fetch-news.mjs",
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/build.mjs && npx --yes serve dist"
+  },
+  "devDependencies": {
+    "javascript-obfuscator": "^4.1.1"
+  }
+}

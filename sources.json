@@ -1,0 +1,47 @@
+{
+  "_hinweis": "Hier stehen alle Quellen. Neue Quelle = neuer Eintrag. type: news | sport | polizei (= Blaulicht: Polizei & Feuerwehr) | video. fulltext: true nur bei amtlichen Pressemitteilungen (Polizei), sonst wird nur der Anreißer gezeigt. enrich: Artikelseite nach Bild/Video durchsuchen.",
+  "sources": [
+    {
+      "name": "buten un binnen",
+      "url": "https://www.butenunbinnen.de/feed/rss/nachrichten/neuste-nachrichten100.xml",
+      "type": "news",
+      "enrich": true,
+      "fulltext": false
+    },
+    {
+      "name": "buten un binnen Sport",
+      "url": "https://www.butenunbinnen.de/feed/rss/sport/neuste-sportmeldungen100.xml",
+      "type": "sport",
+      "enrich": true,
+      "fulltext": false
+    },
+    {
+      "name": "buten un binnen Video",
+      "url": "https://www.butenunbinnen.de/feed/rss/videos/alle-videos-100.xml",
+      "type": "video",
+      "enrich": true,
+      "fulltext": false
+    },
+    {
+      "name": "Polizei Bremen",
+      "url": "https://www.presseportal.de/rss/dienststelle_35235.rss2",
+      "type": "polizei",
+      "enrich": false,
+      "fulltext": true
+    },
+    {
+      "name": "Feuerwehr Bremen",
+      "url": "https://www.presseportal.de/rss/dienststelle_130368.rss2",
+      "type": "polizei",
+      "enrich": false,
+      "fulltext": true
+    },
+    {
+      "name": "Polizei Bremerhaven",
+      "url": "https://www.presseportal.de/rss/dienststelle_134196.rss2",
+      "type": "polizei",
+      "enrich": false,
+      "fulltext": true
+    }
+  ]
+}

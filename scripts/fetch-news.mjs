@@ -166,6 +166,68 @@ function cleanPolice(text) {
     .trim();
 }
 
+// ---------- Senatspressestelle (kein Feed → Webseite lesen) ----------
+// Adressen sehen so aus: /pressemitteilungen/<titel>-<nummer>?asl=…  (höhere Nummer = neuer)
+export function senatLinks(html, base) {
+  const out = new Map();
+  for (const m of html.matchAll(/href=["']([^"']*\/pressemitteilungen\/[a-z0-9-]+-(\d{5,})[^"']*)["']/gi)) {
+    const url = new URL(decode(m[1]), base);
+    url.search = ''; url.hash = '';
+    out.set(url.href, +m[2]);
+  }
+  return [...out.entries()].sort((a, b) => b[1] - a[1]).map(([u]) => u);
+}
+
+const GERMAN_MONTHS = { januar: 1, februar: 2, märz: 3, maerz: 3, april: 4, mai: 5, juni: 6, juli: 7, august: 8, september: 9, oktober: 10, november: 11, dezember: 12 };
+function findDate(text) {
+  let m = text.match(/\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b/);
+  if (m) return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], 11));
+  m = text.match(/\b(\d{1,2})\.\s*(Januar|Februar|März|Maerz|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\s+(20\d{2})/i);
+  if (m) return new Date(Date.UTC(+m[3], GERMAN_MONTHS[m[2].toLowerCase()] - 1, +m[1], 11));
+  return null;
+}
+
+export function parseSenatArticle(html) {
+  const title = stripHtml((html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || '') || meta(html, 'og:title');
+  // Bereich ab der Überschrift bis zu Kontakt/Fußzeile
+  let body = html;
+  const h1 = body.search(/<h1[\s>]/i);
+  if (h1 >= 0) body = body.slice(h1);
+  const stop = body.search(/Ansprechpartner(in)?\s*für\s*die\s*Medien|Pressekontakt|<footer|id=["']footer|class=["'][^"']*footer/i);
+  if (stop > 0) body = body.slice(0, stop);
+  const paras = [...body.matchAll(/<(p|li|h2|h3)[^>]*>([\s\S]*?)<\/\1>/gi)]
+    .map((m) => stripHtml(m[2]).replace(/\s+/g, ' ').trim())
+    .filter((t) => t.length > 25 && !/^(Foto|Bild|Quelle|Zurück|Drucken|Teilen|Seite)\b/i.test(t) && !/javascript|cookie/i.test(t));
+  const text = [...new Set(paras)].join('\n\n');
+  const date = findDate(stripHtml(body).slice(0, 1500)) || findDate(stripHtml(html));
+  return { title, text, date, image: meta(html, 'og:image'), summary: meta(html, 'og:description') };
+}
+
+async function fetchSenat(s) {
+  const pages = [s.url, ...(s.alsoUrls || [])];
+  let links = [];
+  for (const p of pages) {
+    try { links.push(...senatLinks(await get(p), p)); } catch (e) { console.warn(`  ${s.name}: Übersicht ${p}: ${e.message}`); }
+  }
+  links = [...new Set(links)].slice(0, s.max || 15);
+  console.log(`  ${s.name}: ${links.length} Pressemitteilungen gefunden`);
+  const items = [];
+  await pool(links, 4, async (link) => {
+    try {
+      const a = parseSenatArticle(await get(link));
+      if (!a.title || a.text.length < 80) return;
+      items.push({
+        title: a.title, link, date: (a.date || new Date()).toISOString(),
+        summary: a.summary || a.text.slice(0, 300), content: a.text, image: a.image && !/logo|wappen/i.test(a.image) ? a.image : '', video: ''
+      });
+    } catch (e) {
+      console.warn(`  ${s.name}: ${link}: ${e.message}`);
+    }
+  });
+  if (items[0]) console.log(`  Beispiel: "${items[0].title}" – ${items[0].content.slice(0, 160).replace(/\n/g, ' ')} …`);
+  return items;
+}
+
 // ---------- Hauptprogramm ----------
 async function main() {
   const { sources } = JSON.parse(await readFile(new URL('sources.json', ROOT), 'utf8'));
@@ -173,8 +235,7 @@ async function main() {
   const status = [];
   for (const s of sources) {
     try {
-      const xml = await get(s.url);
-      const items = parseFeed(xml);
+      const items = s.kind === 'senat' ? await fetchSenat(s) : parseFeed(await get(s.url));
       console.log(`✓ ${s.name}: ${items.length} Meldungen`);
       status.push({ name: s.name, ok: true, count: items.length });
       for (const it of items) {

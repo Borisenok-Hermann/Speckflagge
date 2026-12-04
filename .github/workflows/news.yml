@@ -28,11 +28,32 @@ jobs:
         run: node scripts/fetch-news.mjs
         env:
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-audio.txt
+      - name: KI-Stimme installieren
+        run: pip install -r requirements-audio.txt
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: piper-de_DE-thorsten-high-v1
+      - name: Stimme laden (einmalig)
+        run: |
+          [ -f models/de_DE-thorsten-high.onnx ] || python -m piper.download_voices --download-dir models de_DE-thorsten-high
+      - name: Meldungen einsprechen
+        continue-on-error: true
+        timeout-minutes: 15
+        run: python scripts/make-audio.py models/de_DE-thorsten-high.onnx
+        env:
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
       - name: Fertige (verschleierte) App + Nachrichten zusammenstellen
         run: |
           mkdir -p dist
           cp -r public/. dist/
           cp data/news.json dist/news.json
+          [ -d audio ] && cp -r audio dist/audio || true
           touch dist/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

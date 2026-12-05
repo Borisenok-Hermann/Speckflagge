@@ -1,0 +1,15 @@
+{
+  "_hinweis": "Stimmproben zum Vergleichen. Solange diese Datei existiert, erzeugt die Automatik /proben/ auf der Webseite.",
+  "text": "Moin aus Bremen! Am Samstag, den 5. Dezember, öffnet der Weihnachtsmarkt um 11:00 Uhr. Die Polizei sucht Zeugen: Ein 62-Jähriger wurde gegen 07:30 Uhr in der Hamburger Str. von einem Lkw gestreift. Hinweise unter 0421/362-3888.",
+  "proben": [
+    {"key": "jetzt", "label": "Thorsten – so klingt es jetzt", "voice": "de_DE-thorsten-high"},
+    {"key": "lebhaft", "label": "Thorsten – lebhafter und etwas schneller", "voice": "de_DE-thorsten-high", "length_scale": 0.9, "noise_scale": 0.8, "noise_w_scale": 1.0},
+    {"key": "froehlich", "label": "Thorsten – fröhlich", "voice": "de_DE-thorsten_emotional-medium", "speaker": "amused"},
+    {"key": "froehlich-schnell", "label": "Thorsten – fröhlich und etwas schneller", "voice": "de_DE-thorsten_emotional-medium", "speaker": "amused", "length_scale": 0.92},
+    {"key": "kerstin", "label": "Kerstin (Frauenstimme)", "voice": "de_DE-kerstin-low", "length_scale": 0.95, "noise_scale": 0.75},
+    {"key": "ramona", "label": "Ramona (Frauenstimme)", "voice": "de_DE-ramona-low", "length_scale": 0.95, "noise_scale": 0.75},
+    {"key": "eva", "label": "Eva (Frauenstimme)", "voice": "de_DE-eva_k-x_low", "length_scale": 0.95, "noise_scale": 0.75},
+    {"key": "pavoque", "label": "Pavoque (Männerstimme)", "voice": "de_DE-pavoque-low", "length_scale": 0.95, "noise_scale": 0.75},
+    {"key": "karlsson", "label": "Karlsson (Männerstimme)", "voice": "de_DE-karlsson-low", "length_scale": 0.95, "noise_scale": 0.75}
+  ]
+}

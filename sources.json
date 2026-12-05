@@ -42,6 +42,27 @@
       "type": "polizei",
       "enrich": false,
       "fulltext": true
+    },
+    {
+      "name": "Bundespolizei Bremen",
+      "url": "https://www.presseportal.de/rss/dienststelle_70255.rss2",
+      "type": "polizei",
+      "enrich": false,
+      "fulltext": true
+    },
+    {
+      "name": "Zoll Bremen",
+      "url": "https://www.presseportal.de/rss/dienststelle_121225.rss2",
+      "type": "polizei",
+      "enrich": false,
+      "fulltext": true
+    },
+    {
+      "name": "Feuerwehr Bremerhaven",
+      "url": "https://www.presseportal.de/rss/dienststelle_133092.rss2",
+      "type": "polizei",
+      "enrich": false,
+      "fulltext": true
     }
   ]
 }

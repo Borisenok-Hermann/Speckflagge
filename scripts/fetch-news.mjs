@@ -129,6 +129,7 @@ async function pool(list, n, fn) {
 function cleanTitle(t) {
   return t
     .replace(/^[A-ZÄÖÜ]{2,5}-[A-Za-zÄÖÜäöü]+:\s*/, '')
+    .replace(/^(FW|POL|BPOL|HZA|ZOLL)[ -][A-Za-zÄÖÜäöü-]+:\s*/, '')
     .replace(/^Nr\.?:?\s*\d+\s*/i, '')
     .replace(/^-+\s*|\s*-+$/g, '')
     .trim();
